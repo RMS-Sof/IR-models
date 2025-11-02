@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Information Retrieval Models — Animated Demonstration</title>
+  <style>
+    /* --- Page layout --- */
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#9aa7bf;
+      --accent-1: #FF6B6B; /* boolean */
+      --accent-2: #4D96FF; /* probabilistic */
+      --accent-3: #7CFFB2; /* vector */
+      --glass: rgba(255,255,255,0.04);
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#071025 0%, #071a2d 100%);color:#e6eef8}
+    .wrap{max-width:1200px;margin:28px auto;padding:20px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    header h1{font-size:20px;margin:0;color:var(--muted)}
+    header p{margin:0;color:var(--muted);font-size:13px}
+
+    .grid{display:grid;grid-template-columns:1fr 420px;gap:18px}
+    .panel{background:linear-gradient(180deg,var(--card),#081426);border-radius:14px;padding:16px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    .controls{display:flex;flex-direction:column;gap:12px}
+    label{font-size:13px;color:var(--muted)}
+    input[type=range]{width:100%}
+    .btn{background:var(--glass);border:1px solid rgba(255,255,255,0.04);padding:8px 12px;border-radius:8px;color:#ddef}
+
+    /* --- Documents area --- */
+    .canvas{min-height:520px;padding:14px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent)}
+    .doc-row{display:flex;gap:12px;flex-wrap:wrap}
+    .doc{width:180px;padding:12px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.02);position:relative;overflow:hidden}
+    .doc .title{font-weight:600;margin-bottom:6px}
+    .terms{display:flex;flex-wrap:wrap;gap:6px}
+    .term{font-size:12px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.02);color:var(--muted)}
+
+    /* highlighted matching */
+    .term.match-1{background:linear-gradient(90deg, rgba(255,107,107,0.14), rgba(255,107,107,0.06));border:1px solid rgba(255,107,107,0.14);color:var(--accent-1)}
+    .term.match-2{background:linear-gradient(90deg, rgba(77,150,255,0.12), rgba(77,150,255,0.04));border:1px solid rgba(77,150,255,0.09);color:var(--accent-2)}
+    .term.match-3{background:linear-gradient(90deg, rgba(124,255,178,0.12), rgba(124,255,178,0.04));border:1px solid rgba(124,255,178,0.09);color:var(--accent-3)}
+
+    /* score bars */
+    .score-bar{height:10px;border-radius:6px;background:rgba(255,255,255,0.04);overflow:hidden;margin-top:8px}
+    .score-fill{height:100%;width:0%;border-radius:6px;transition:width 700ms cubic-bezier(.2,.9,.3,1)}
+
+    /* Venn diagram area for boolean model */
+    .venn-wrap{display:flex;flex-direction:column;align-items:center;gap:12px}
+    svg.venn{width:300px;height:200px}
+    .legend{display:flex;gap:8px;align-items:center}
+    .legend span{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+    .legend .sw{width:12px;height:12px;border-radius:3px}
+
+    /* math / steps area */
+    pre{background:rgba(0,0,0,0.12);padding:12px;border-radius:8px;font-size:13px;color:#dbeafe;overflow:auto}
+    .small{font-size:12px;color:var(--muted)}
+
+    footer{margin-top:16px;color:var(--muted);font-size:12px;text-align:center}
+
+    /* responsive */
+    @media (max-width:980px){.grid{grid-template-columns:1fr;}.doc{width:48%}}
+    @media (max-width:560px){.doc{width:100%}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Animated demo — Boolean, Probabilistic & Vector Space models</h1>
+      <p class="small">Interactive explanation with parameter controls and smooth animations (academic, step-by-step).</p>
+    </header>
+
+    <div class="grid">
+      <div class="panel canvas" id="canvas">
+        <!-- Top: Query box and model toggles -->
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+          <input id="queryInput" class="btn" style="flex:1;padding:10px;border-radius:10px" value="information retrieval query" />
+          <select id="modelSelect" class="btn">
+            <option value="boolean">Boolean Model</option>
+            <option value="prob">Probabilistic Model</option>
+            <option value="vector">Vector Space Model</option>
+          </select>
+          <button id="runBtn" class="btn">Run</button>
+        </div>
+
+        <!-- Documents -->
+        <div id="docArea" class="doc-row"></div>
+
+        <!-- Model-specific visualisations -->
+        <div id="modelViz" style="margin-top:14px"></div>
+
+      </div>
+
+      <div class="panel controls">
+        <div>
+          <label>Document set (click to toggle term presence)</label>
+          <div id="docList" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"></div>
+        </div>
+
+        <div id="booleanControls">
+          <label>Boolean operator</label>
+          <select id="boolOp" class="btn" style="width:100%">
+            <option value="AND">AND (intersection)</option>
+            <option value="OR">OR (union)</option>
+            <option value="NOT">NOT (difference)</option>
+          </select>
+        </div>
+
+        <div id="probControls" style="display:none">
+          <label>Probabilistic parameters</label>
+          <div class="small">Collection prior (P(R)=)</div>
+          <input id="prior" type="range" min="0.01" max="0.5" step="0.01" value="0.1" />
+          <div class="small">Term relevance likelihoods (simulate Binary Independence Model)</div>
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <input id="p_t_r" type="range" min="0.01" max="0.99" step="0.01" value="0.6" />
+            <input id="p_t_nr" type="range" min="0.01" max="0.99" step="0.01" value="0.2" />
+          </div>
+        </div>
+
+        <div id="vectorControls" style="display:none">
+          <label>Vector model parameters</label>
+          <div class="small">Use TF-IDF weighting</div>
+          <label class="small">TF smoothing (additive): <span id="tfSVal">1</span></label>
+          <input id="tfS" type="range" min="0" max="2" step="0.1" value="1" />
+          <label class="small">Use length normalization</label>
+          <input id="lenNorm" type="checkbox" checked />
+        </div>
+
+        <div style="margin-top:12px;">
+          <label>Animation speed</label>
+          <input id="speed" type="range" min="0.2" max="2" step="0.1" value="1" />
+        </div>
+
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <button id="resetBtn" class="btn">Reset</button>
+          <button id="explainBtn" class="btn">Show Steps</button>
+        </div>
+
+        <div id="explainArea" style="margin-top:12px;display:none">
+          <label>Computation log</label>
+          <pre id="log" style="height:220px"></pre>
+        </div>
+
+      </div>
+    </div>
+
+    <footer>Designed for teaching — visual, interactive and parameterised. Adjust parameters and observe results.</footer>
+  </div>
+
+  <script>
+  // --- Sample documents & vocabulary ---
+  const vocab = ['information','retrieval','query','model','probability','vector','boolean','score','term','document'];
+  let docs = [
+    {id:1,title:'Doc A',terms:['information','retrieval','query','term']},
+    {id:2,title:'Doc B',terms:['model','probability','term','document']},
+    {id:3,title:'Doc C',terms:['vector','model','query','score']},
+    {id:4,title:'Doc D',terms:['boolean','query','information']},
+    {id:5,title:'Doc E',terms:['document','term','vector']}
+  ];
+
+  // --- DOM refs ---
+  const docArea = document.getElementById('docArea');
+  const docList = document.getElementById('docList');
+  const runBtn = document.getElementById('runBtn');
+  const modelSelect = document.getElementById('modelSelect');
+  const modelViz = document.getElementById('modelViz');
+  const queryInput = document.getElementById('queryInput');
+  const logEl = document.getElementById('log');
+  const explainArea = document.getElementById('explainArea');
+  const explainBtn = document.getElementById('explainBtn');
+
+  // controls
+  const booleanControls = document.getElementById('booleanControls');
+  const probControls = document.getElementById('probControls');
+  const vectorControls = document.getElementById('vectorControls');
+
+  function renderDocs(){
+    docArea.innerHTML=''; docList.innerHTML='';
+    docs.forEach(d=>{
+      const el = document.createElement('div'); el.className='doc'; el.dataset.id=d.id;
+      el.innerHTML = `<div class="title">${d.title}</div><div class="terms">${vocab.map(t=>`<div class="term ${d.terms.includes(t)?'present':''}" data-term="${t}">${t}</div>`).join('')}</div><div class="score-bar"><div class="score-fill" style="background:linear-gradient(90deg, rgba(255,107,107,0.8), rgba(77,150,255,0.8));width:0%"></div></div>`;
+      docArea.appendChild(el);
+
+      // small toggle in control panel
+      const cb = document.createElement('button'); cb.className='btn'; cb.textContent=d.title; cb.title='Click to toggle presence of a random term';
+      cb.onclick = ()=>{ mutateDocRandom(d.id); };
+      docList.appendChild(cb);
+    });
+  }
+
+  function mutateDocRandom(id){
+    // toggle presence of a random term to demonstrate dynamic behavior
+    const d = docs.find(x=>x.id===id);
+    const t = vocab[Math.floor(Math.random()*vocab.length)];
+    if(d.terms.includes(t)) d.terms = d.terms.filter(x=>x!==t);
+    else d.terms.push(t);
+    renderDocs();
+  }
+
+  // initial render
+  renderDocs();
+
+  // helper: compute document-term matrix (binary) and tf counts
+  function buildMatrices(){
+    const dt = {};
+    docs.forEach(d=>{ dt[d.id] = {}; vocab.forEach(t=>{ dt[d.id][t] = d.terms.filter(x=>x===t).length; }); });
+    return dt;
+  }
+
+  // --- Boolean visualization: Venn with animated set fill ---
+  function showBoolean(query){
+    modelViz.innerHTML = '';
+    const op = document.getElementById('boolOp').value;
+    // for simplicity, treat first two query terms as A and B
+    const qterms = query.split(/\s+/).filter(Boolean);
+    const A = qterms[0] || qterms[0] || 'information';
+    const B = qterms[1] || qterms[0] || 'query';
+
+    const wrap = document.createElement('div'); wrap.className='venn-wrap';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg'); svg.setAttribute('class','venn'); svg.setAttribute('viewBox','0 0 300 200');
+
+    // circles
+    const c1 = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c1.setAttribute('cx',110); c1.setAttribute('cy',100); c1.setAttribute('r',70);
+    c1.setAttribute('fill','rgba(255,107,107,0.18)'); c1.setAttribute('stroke','rgba(255,107,107,0.6)'); c1.setAttribute('stroke-width','2');
+    const c2 = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c2.setAttribute('cx',190); c2.setAttribute('cy',100); c2.setAttribute('r',70);
+    c2.setAttribute('fill','rgba(77,150,255,0.14)'); c2.setAttribute('stroke','rgba(77,150,255,0.6)'); c2.setAttribute('stroke-width','2');
+
+    // overlay paths for highlighting
+    const overlay = document.createElementNS('http://www.w3.org/2000/svg','g');
+
+    svg.appendChild(c1); svg.appendChild(c2); svg.appendChild(overlay);
+    wrap.appendChild(svg);
+
+    // legend & labels
+    const legend = document.createElement('div'); legend.className='legend';
+    legend.innerHTML = `<span><i class="sw" style="background:var(--accent-1)"></i> ${A}</span><span><i class="sw" style="background:var(--accent-2)"></i> ${B}</span>`;
+    wrap.appendChild(legend);
+
+    modelViz.appendChild(wrap);
+
+    // compute set membership for docs
+    const memberships = docs.map(d=>{
+      const hasA = d.terms.includes(A);
+      const hasB = d.terms.includes(B);
+      let keep=false; let reason='';
+      if(op==='AND'){ keep = hasA && hasB; reason=`has ${A} && has ${B}` }
+      if(op==='OR'){ keep = hasA || hasB; reason=`has ${A} || has ${B}` }
+      if(op==='NOT'){ keep = hasA && !hasB; reason=`has ${A} && !has ${B}` }
+      return {id:d.id,hasA,hasB,keep,reason};
+    });
+
+    // animate selection: pulse matching region
+    memberships.forEach((m,i)=>{
+      const card = document.querySelector(`.doc[data-id='${m.id}']`);
+      // highlight terms
+      if(m.hasA) card.querySelectorAll(`.term[data-term='${A}']`).forEach(n=>n.classList.add('match-1'));
+      if(m.hasB) card.querySelectorAll(`.term[data-term='${B}']`).forEach(n=>n.classList.add('match-2'));
+      // score fill as binary
+      const fill = card.querySelector('.score-fill');
+      setTimeout(()=>{ fill.style.width = (m.keep? '86%':'6%'); fill.style.background = m.keep? 'linear-gradient(90deg,var(--accent-1),var(--accent-2))':'rgba(255,255,255,0.03)'; }, 120*i);
+    });
+
+    // animate venn overlay to emphasise the chosen region
+    // We will create colored shapes and transition their opacity.
+    function createMask(a,b,fill){
+      const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+      const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+      // approximate areas by combining circles using simple opacities
+      path.setAttribute('d',`M0 0`); // placeholder (we rely on opacity animation)
+      path.setAttribute('fill',fill); path.setAttribute('opacity',0);
+      g.appendChild(path); overlay.appendChild(path);
+      return path;
+    }
+    const pA = createMask(); const pB = createMask(); const pAB = createMask();
+
+    // fade in region depending on operator
+    setTimeout(()=>{
+      if(op==='AND'){
+        // emphasize overlapping region: reduce whole circles then overlay center
+        c1.setAttribute('fill','rgba(255,107,107,0.08)'); c2.setAttribute('fill','rgba(77,150,255,0.06)');
+        // create intersection highlight by drawing an ellipse in the middle
+        const inter = document.createElementNS('http://www.w3.org/2000/svg','ellipse');
+        inter.setAttribute('cx',150); inter.setAttribute('cy',100); inter.setAttribute('rx',45); inter.setAttribute('ry',60);
+        inter.setAttribute('fill','rgba(255,140,105,0.22)'); inter.setAttribute('opacity',0);
+        overlay.appendChild(inter);
+        // animation
+        let t=0; const dur = 700 / getSpeed(); const start = performance.now();
+        requestAnimationFrame(function step(ts){ t = ts-start; const p = Math.min(1,t/dur); inter.setAttribute('opacity',p); if(p<1) requestAnimationFrame(step);
+        });
+      }
+      if(op==='OR'){
+        // emphasize both circles
+        let t=0; const dur = 700 / getSpeed(); const start = performance.now();
+        requestAnimationFrame(function step(ts){ t = ts-start; const p = Math.min(1,t/dur); c1.setAttribute('fill',`rgba(255,107,107,${0.06 + 0.12*p})`); c2.setAttribute('fill',`rgba(77,150,255,${0.04 + 0.12*p})`); if(p<1) requestAnimationFrame(step);
+        });
+      }
+      if(op==='NOT'){
+        // emphasize A minus B by dimming B
+        let t=0; const dur=700/getSpeed(); const start=performance.now();
+        requestAnimationFrame(function step(ts){ t=ts-start; const p=Math.min(1,t/dur); c2.setAttribute('fill',`rgba(77,150,255,${0.04*(1-p)})`); c1.setAttribute('fill',`rgba(255,107,107,${0.06 + 0.12*p})`); if(p<1) requestAnimationFrame(step);
+        });
+      }
+    },200);
+
+    // log steps
+    log(`Boolean query: [${query}] as ${op}. Using terms A=${A}, B=${B}\nComputed membership for ${docs.length} documents.`);
+  }
+
+  // --- Probabilistic visualization: Binary Independence Model (simplified) ---
+  function showProbabilistic(query){
+    modelViz.innerHTML='';
+    const prior = parseFloat(document.getElementById('prior').value);
+    const ptr = parseFloat(document.getElementById('p_t_r').value);
+    const ptnr = parseFloat(document.getElementById('p_t_nr').value);
+    const qterms = query.split(/\s+/).filter(Boolean);
+
+    const box = document.createElement('div');
+    box.innerHTML = `<div style="display:flex;gap:12px;align-items:center;justify-content:space-between"><div><strong class="small">Probabilistic ranking</strong><div class="small">(Binary Independence Model approximation)</div></div></div>`;
+    modelViz.appendChild(box);
+
+    // compute score = log(P(R)/P(NR)) + sum_t log(P(t|R)/P(t|NR)) for presence
+    const docTermMat = buildMatrices();
+    const results = docs.map(d=>{
+      const termMatches = qterms.map(t=>({t,p:docTermMat[d.id][t]>0}));
+      // score components
+      let score = Math.log(prior/(1-prior));
+      const contributions = [];
+      termMatches.forEach(tm=>{
+        const p1 = tm.p? ptr : (1-ptr); const p0 = tm.p? ptnr : (1-ptnr);
+        const c = Math.log((p1+1e-9)/(p0+1e-9)); // likelihood ratio
+        contributions.push({t:tm.t,present:tm.p,c}); score += c;
+      });
+      return {id:d.id,score,contributions};
+    }).sort((a,b)=>b.score-a.score);
+
+    // show bars animated by score ranking
+    const maxScore = Math.max(...results.map(r=>r.score)); const minScore = Math.min(...results.map(r=>r.score));
+    results.forEach((r,i)=>{
+      const card = document.querySelector(`.doc[data-id='${r.id}']`);
+      const fill = card.querySelector('.score-fill');
+      // map score to [6, 92]
+      const norm = (r.score - minScore) / (maxScore - minScore + 1e-6);
+      setTimeout(()=>{ fill.style.width = (6 + 86*norm) + '%'; fill.style.background = 'linear-gradient(90deg,var(--accent-2), var(--accent-3))'; }, i*120);
+      // highlight matched terms
+      r.contributions.forEach(c=>{ if(c.present) card.querySelectorAll(`.term[data-term='${c.t}']`).forEach(n=>n.classList.add('match-2')); });
+    });
+
+    // show math steps
+    const pre = document.createElement('pre');
+    pre.textContent = `Prior (log odds): log(P(R)/(1-P(R))) = log(${prior}/${1-prior}) = ${Math.log(prior/(1-prior)).toFixed(4)}\n\n`;
+    results.forEach(r=>{
+      pre.textContent += `Doc ${r.id}: score=${r.score.toFixed(4)}\n`;
+      r.contributions.forEach(c=>{
+        pre.textContent += `  term='${c.t}' present=${c.present} contribution=log(P(t|R)/P(t|NR)) = ${c.c.toFixed(4)}\n`;
+      });
+      pre.textContent += '\n';
+    });
+
+    modelViz.appendChild(pre);
+    log(`Probabilistic ranking computed with prior=${prior}, P(t|R)=${ptr}, P(t|NR)=${ptnr}.`);
+  }
+
+  // --- Vector space visualization: TF-IDF and cosine similarity ---
+  function showVector(query){
+    modelViz.innerHTML='';
+    const tfS = parseFloat(document.getElementById('tfS').value);
+    const lenNorm = document.getElementById('lenNorm').checked;
+    const qterms = query.split(/\s+/).filter(Boolean);
+
+    // build tf and df
+    const dt = buildMatrices();
+    const df = {}; vocab.forEach(t=>{ df[t] = docs.reduce((s,d)=> s + (d.terms.includes(t)?1:0),0); });
+    const N = docs.length;
+
+    // compute tf-idf vectors
+    function tfidfVectorForDoc(d){
+      const v = {}; vocab.forEach(t=>{
+        const tf = dt[d.id][t];
+        const w = (tf + tfS) * Math.log(1 + N/(1+df[t]));
+        v[t]=w;
+      });
+      return v;
+    }
+    const docVectors = docs.map(d=>({id:d.id,vec:tfidfVectorForDoc(d)}));
+
+    // query vector (use binary presence)
+    const qvec = {}; vocab.forEach(t=>{ qvec[t] = qterms.includes(t) ? 1 * Math.log(1 + N/(1+df[t])) : 0; });
+
+    // cosine similarity
+    function dot(a,b){ return vocab.reduce((s,t)=>s + (a[t]||0)*(b[t]||0),0); }
+    function norm(a){ return Math.sqrt(vocab.reduce((s,t)=>s + Math.pow(a[t]||0,2),0)); }
+
+    const qnorm = norm(qvec);
+    const results = docVectors.map(dv=>{
+      const sc = (qnorm===0 || norm(dv.vec)===0) ? 0 : dot(qvec,dv.vec)/( (lenNorm? norm(dv.vec):1) * (lenNorm? qnorm:1) );
+      return {id:dv.id,score:sc,vec:dv.vec};
+    }).sort((a,b)=>b.score-a.score);
+
+    // animate and show contribution bars per term for top doc
+    results.forEach((r,i)=>{
+      const card = document.querySelector(`.doc[data-id='${r.id}']`);
+      const fill = card.querySelector('.score-fill');
+      setTimeout(()=>{ fill.style.width = (6 + 86 * r.score) + '%'; fill.style.background = 'linear-gradient(90deg,var(--accent-3), rgba(124,255,178,0.4))'; }, i*100);
+      // highlight matched terms
+      vocab.forEach(t=>{ if(qterms.includes(t) && docs.find(d=>d.id===r.id).terms.includes(t)) card.querySelectorAll(`.term[data-term='${t}']`).forEach(n=>n.classList.add('match-3')); });
+    });
+
+    // detailed step output
+    const pre = document.createElement('pre');
+    pre.textContent = `TF smoothing: ${tfS}, length normalization: ${lenNorm}\n\nQuery vector (IDF-weighted):\n`;
+    vocab.forEach(t=>{ if(qvec[t]>0) pre.textContent += `  ${t}: ${qvec[t].toFixed(4)}\n`; });
+    pre.textContent += '\nRanked scores:\n';
+    results.forEach(r=>{ pre.textContent += `Doc ${r.id}: cosine=${r.score.toFixed(4)}\n`; });
+    modelViz.appendChild(pre);
+    log(`Vector space ranking (TF-IDF) produced ${results.length} scores.`);
+  }
+
+  // --- Utilities ---
+  function clearHighlights(){ document.querySelectorAll('.term').forEach(n=>{ n.classList.remove('match-1','match-2','match-3'); }); }
+  function clearScores(){ document.querySelectorAll('.score-fill').forEach(f=>f.style.width='0%'); }
+  function getSpeed(){ return parseFloat(document.getElementById('speed').value); }
+
+  function log(text){ explainArea.style.display='block'; logEl.textContent = text + '\n\n' + logEl.textContent; }
+
+  function run(){
+    clearHighlights(); clearScores(); modelViz.innerHTML='';
+    const q = queryInput.value.trim(); if(!q) return; const model = modelSelect.value;
+    if(model==='boolean') showBoolean(q);
+    if(model==='prob') showProbabilistic(q);
+    if(model==='vector') showVector(q);
+  }
+
+  runBtn.onclick = run;
+
+  // switch UI sections with model selection
+  modelSelect.onchange = ()=>{
+    const v = modelSelect.value;
+    booleanControls.style.display = v==='boolean' ? 'block':'none';
+    probControls.style.display = v==='prob' ? 'block':'none';
+    vectorControls.style.display = v==='vector' ? 'block':'none';
+  }
+
+  // reset behavior
+  document.getElementById('resetBtn').onclick = ()=>{ docs = [
+    {id:1,title:'Doc A',terms:['information','retrieval','query','term']},
+    {id:2,title:'Doc B',terms:['model','probability','term','document']},
+    {id:3,title:'Doc C',terms:['vector','model','query','score']},
+    {id:4,title:'Doc D',terms:['boolean','query','information']},
+    {id:5,title:'Doc E',terms:['document','term','vector']}
+  ]; renderDocs(); modelViz.innerHTML=''; explainArea.style.display='none'; logEl.textContent=''; };
+
+  explainBtn.onclick = ()=>{ explainArea.style.display = explainArea.style.display==='block' ? 'none' : 'block'; };
+
+  // initial run for demo
+  setTimeout(run,200);
+  </script>
+</body>
+</html>
